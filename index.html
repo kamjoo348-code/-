@@ -18,7 +18,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:Vazirmatn,Tahoma
 main{max-width:640px;margin:0 auto;padding:16px 14px 40px}
 h1{font-size:1.25rem;font-weight:800;margin:4px 0 4px}
 .sub{color:var(--mute);font-size:.9rem;margin:0 0 12px}
-.bar{display:flex;gap:8px;margin-bottom:12px;position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);padding:6px 0;z-index:2}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);padding:6px 0;z-index:2}
 .btn{font:inherit;font-weight:600;background:var(--accent);color:var(--accent-ink);border:0;border-radius:10px;padding:9px 14px;cursor:pointer;flex:1}
 .btn.ghost{background:transparent;color:var(--mute);border:1px solid var(--line);font-weight:400;flex:0 0 auto}
 .day{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
@@ -28,7 +28,7 @@ h1{font-size:1.25rem;font-weight:800;margin:4px 0 4px}
 .row{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:8px;margin-top:6px}
 .row label{color:var(--mute);font-size:.9rem}
 input{font:inherit;width:100%;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-width:0}
-input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .note{font-size:.8rem;color:var(--mute);margin-top:14px}
 .it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);cursor:pointer}
 .it:first-of-type{border-top:0}
@@ -53,6 +53,13 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline
 .wk span:last-child{text-align:left;font-weight:600}
 .mb{height:10px;background:var(--soft);border-radius:5px;overflow:hidden}
 .mb i{display:block;height:100%;background:var(--accent);border-radius:5px}
+textarea{font:inherit;width:100%;min-height:150px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;direction:ltr;text-align:left}
+details.rc{margin-top:8px;border-top:1px solid var(--line);padding-top:6px;font-size:.9rem}
+details.rc summary{cursor:pointer;font-weight:600}
+details.rc ol{margin:4px 0;padding-right:20px}
+.src{color:var(--mute);font-size:.8rem}
+.msg{font-size:.9rem;margin:8px 0 0}
+.banner{background:var(--soft);border:1px solid var(--warm);border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:.9rem}
 </style>
 </head>
 <body>
@@ -62,11 +69,24 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline
 <div class="bar">
   <button class="btn" id="sug">پیشنهاد برای جاهای خالی</button>
   <button class="btn ghost" id="shopBtn">فهرست خرید</button>
+  <button class="btn ghost" id="impBtn">مربی‌ها</button>
   <button class="btn ghost" id="clr">پاک کردن هفته</button>
 </div>
 <label class="chk"><input type="checkbox" id="diet"> پیشنهادها فقط رژیمی و پروتئینی باشد</label>
+<label class="chk"><input type="checkbox" id="coachOnly"> پیشنهادها از غذاهای مربی‌ها باشد</label>
+<div id="rem"></div>
 <div class="avg" id="avg"></div>
 <section id="shop" hidden></section>
+<section id="imp" hidden>
+  <div class="shopbox">
+    <h2>افزودن غذا از مربی‌ها</h2>
+    <p class="sub">کپشن پست مربی را برای Claude بفرستید و خروجی JSON را اینجا بچسبانید.</p>
+    <textarea id="impTxt" placeholder='{"coach":"نام مربی","items":[{"name":"...","kcal":350,"ingredients":["..."],"steps":["..."]}]}'></textarea>
+    <button class="btn" id="impGo" style="margin-top:8px;width:100%">ذخیره در کتابخانه</button>
+    <div class="msg" id="impMsg"></div>
+  </div>
+  <div class="shopbox"><h2>کتابخانه‌ی مربی‌ها</h2><div id="lib"></div></div>
+</section>
 <div id="week"></div>
 <section class="shopbox" id="sum"></section>
 <datalist id="dl"></datalist>
@@ -117,6 +137,7 @@ const CALN={},ING2={};
 Object.keys(BASECAL).forEach(k=>CALN[nz(k)]=BASECAL[k]);
 [...DIET,...SALADS].forEach(([n,c,i])=>{CALN[nz(n)]=c;ING2[n]=i});
 st.cal=st.cal||{};st.salads=st.salads||[];if(st.diet===undefined)st.diet=true;
+st.rec=st.rec||{};st.coachList=st.coachList||[];st.lastImport=st.lastImport||0;
 const calOf=d=>{const v=st.cal[d]??CALN[nz(d)];return v===undefined?null:v};
 const mainPool=()=>[...new Set([...STARTER,...DIET.map(x=>x[0]),...st.dishes])];
 const dietPool=()=>DIET.map(x=>x[0]);
@@ -140,9 +161,21 @@ function updTot(){
   $("avg").textContent=n?"میانگین روزانه: "+Math.round(sum/n).toLocaleString("fa-IR")+" کالری":"";
   renderSum(sum,n);
 }
+function recHTML(i){
+  const p=st.plan[i]||{};let h="";
+  MEALS.forEach(([k])=>{
+    const v=(p[k]||"").trim(),r=st.rec[v];if(!r)return;
+    h+=`<details class="rc"><summary>طرز تهیه: ${esc(v)}</summary>`+
+      (r.coach?`<div class="src">منبع: ${esc(r.coach)}</div>`:"")+
+      (r.ing&&r.ing.length?`<div>مواد: ${esc(r.ing.join("، "))}</div>`:"")+
+      (r.steps&&r.steps.length?`<ol>${r.steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol>`:"")+
+      `</details>`;
+  });
+  return h;
+}
 function render(){
   $("week").innerHTML=DAYS.map((n,i)=>`<section class="day ${i===todayIdx?"today":""}"><h2><span>${n}${i===todayIdx?"<small>امروز</small>":""}</span><span class="tot" id="t${i}"></span></h2>`+
-    MEALS.map(([k,l])=>{const p=st.plan[i]||{};const c=p[k+"c"];return `<div class="row"><label for="i${i}${k}">${l}</label><input id="i${i}${k}" list="${k==="s"?"dls":"dl"}" data-d="${i}" data-m="${k}" value="${esc(p[k]||"")}" placeholder="—" autocomplete="off"><input class="kc" type="number" inputmode="numeric" min="0" data-d="${i}" data-c="${k}" value="${c===undefined?"":esc(c)}" placeholder="کالری" aria-label="کالری ${l} ${n}"></div>`}).join("")+`</section>`).join("");
+    MEALS.map(([k,l])=>{const p=st.plan[i]||{};const c=p[k+"c"];return `<div class="row"><label for="i${i}${k}">${l}</label><input id="i${i}${k}" list="${k==="s"?"dls":"dl"}" data-d="${i}" data-m="${k}" value="${esc(p[k]||"")}" placeholder="—" autocomplete="off"><input class="kc" type="number" inputmode="numeric" min="0" data-d="${i}" data-c="${k}" value="${c===undefined?"":esc(c)}" placeholder="کالری" aria-label="کالری ${l} ${n}"></div>`}).join("")+`<div id="r${i}">${recHTML(i)}</div></section>`).join("");
   refreshDL();updTot();
 }
 $("week").addEventListener("input",e=>{
@@ -161,6 +194,7 @@ $("week").addEventListener("change",e=>{
     const c=calOf(v),kc=document.querySelector(`[data-d="${d}"][data-c="${m}"]`);
     p[m+"c"]=c===null?"":c;if(kc)kc.value=c===null?"":c;
     updTot();save();refreshDL();
+    {const el=$("r"+d);if(el)el.innerHTML=recHTML(d)}
   }else if(t.dataset.c!==undefined){
     const v=(p[t.dataset.c]||"").trim(),c=parseFloat(t.value);
     if(v&&c>=0)st.cal[v]=c;save();
@@ -168,10 +202,12 @@ $("week").addEventListener("change",e=>{
 });
 $("diet").checked=!!st.diet;
 $("diet").addEventListener("change",()=>{st.diet=$("diet").checked;save()});
+$("coachOnly").checked=!!st.coachOnly;
+$("coachOnly").addEventListener("change",()=>{st.coachOnly=$("coachOnly").checked;save()});
 $("sug").addEventListener("click",()=>{
   const usedM=new Set(),usedS=new Set();
   DAYS.forEach((_,i)=>{const p=st.plan[i]||{};["l","d"].forEach(k=>{const v=(p[k]||"").trim();if(v)usedM.add(v)});const s=(p.s||"").trim();if(s)usedS.add(s)});
-  const base=()=>st.diet?dietPool():mainPool();
+  const base=()=>st.coachOnly&&st.coachList.length?st.coachList:(st.diet?dietPool():mainPool());
   let avail=base().filter(d=>!usedM.has(d)),availS=saladPool().filter(d=>!usedS.has(d));
   const pick=isS=>{
     let a=isS?availS:avail;
@@ -215,13 +251,68 @@ $("shop").addEventListener("change",e=>{
 $("shop").addEventListener("click",e=>{if(e.target.id==="unt"){st.got={};save();renderShop()}});
 $("shopBtn").addEventListener("click",()=>{
   const open=$("shop").hidden;
+  $("imp").hidden=true;$("impBtn").textContent="مربی‌ها";
   $("shop").hidden=!open;$("week").hidden=open;$("sum").hidden=open;
   $("shopBtn").textContent=open?"برگشت به برنامه":"فهرست خرید";
   if(open)renderShop();
 });
+
+/* ---------- غذاهای مربی‌ها ---------- */
+function renderRem(){
+  const old=st.lastImport&&Date.now()-st.lastImport>7*864e5;
+  $("rem").innerHTML=old?'<div class="banner">یادآوری هفتگی: پست‌های تازه‌ی مربی‌ها را از بخش «مربی‌ها» اضافه کنید.</div>':"";
+}
+function renderLib(){
+  const names=Object.keys(st.rec);
+  $("lib").innerHTML=names.length?names.map(n=>{
+    const r=st.rec[n],c=calOf(n);
+    return `<details class="rc"><summary>${esc(n)}${c!==null?" — "+Number(c).toLocaleString("fa-IR")+" کالری":""}</summary>`+
+      (r.coach?`<div class="src">منبع: ${esc(r.coach)}${r.type==="salad"?" · سالاد":""}</div>`:"")+
+      (r.ing&&r.ing.length?`<div>مواد: ${esc(r.ing.join("، "))}</div>`:"")+
+      (r.steps&&r.steps.length?`<ol>${r.steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol>`:"")+
+      `<button class="btn ghost" data-del="${esc(n)}" style="margin-top:6px">حذف از کتابخانه</button></details>`;
+  }).join(""):'<p class="sub" style="margin:0">هنوز غذایی از مربی‌ها اضافه نکرده‌اید.</p>';
+}
+function doImport(){
+  const msg=$("impMsg");let data;
+  try{data=JSON.parse($("impTxt").value.replace(/```(json)?/g,"").trim())}catch(e){msg.textContent="متن واردشده JSON معتبر نیست؛ همان خروجی Claude را کامل بچسبانید.";return}
+  const items=Array.isArray(data)?data:(data.items||[]);
+  let n=0;
+  items.forEach(it=>{
+    const name=String(it.name||"").trim();if(!name)return;
+    const coach=String(it.coach||data.coach||"").trim();
+    const isS=it.type==="salad";
+    const kc=parseFloat(it.kcal);
+    if(!isNaN(kc))st.cal[name]=kc;
+    const ing=Array.isArray(it.ingredients)?it.ingredients.map(String):[];
+    if(ing.length)st.ing[name]=ing;
+    st.rec[name]={coach,type:isS?"salad":"main",ing,steps:Array.isArray(it.steps)?it.steps.map(String):[]};
+    if(isS){if(!saladPool().includes(name))st.salads.push(name)}
+    else{if(!mainPool().includes(name))st.dishes.push(name);if(!st.coachList.includes(name))st.coachList.push(name)}
+    n++;
+  });
+  if(!n){msg.textContent="هیچ غذایی در متن پیدا نشد.";return}
+  st.lastImport=Date.now();save();refreshDL();renderLib();renderRem();render();
+  $("impTxt").value="";
+  msg.textContent=n.toLocaleString("fa-IR")+" غذا به کتابخانه اضافه شد.";
+}
+$("impGo").addEventListener("click",doImport);
+$("lib").addEventListener("click",e=>{
+  const d=e.target.dataset.del;if(d===undefined)return;
+  if(!confirm("«"+d+"» از کتابخانه حذف شود؟"))return;
+  delete st.rec[d];st.coachList=st.coachList.filter(x=>x!==d);save();renderLib();render();
+});
+$("impBtn").addEventListener("click",()=>{
+  const open=$("imp").hidden;
+  $("shop").hidden=true;$("shopBtn").textContent="فهرست خرید";
+  $("imp").hidden=!open;$("week").hidden=open;$("sum").hidden=open;
+  $("impBtn").textContent=open?"برگشت به برنامه":"مربی‌ها";
+  if(open)renderLib();
+});
+
 const _render=render;
 render=function(){_render();if(!$("shop").hidden)renderShop()};
-render();
+render();renderRem();
 if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})})}
 </script>
 </body>
